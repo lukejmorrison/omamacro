@@ -4,9 +4,12 @@
   "tooltip.paused": "Omamacro is paused",
   "tooltip.private": "Omamacro is paused while a password app has focus",
   "tooltip.off": "Omamacro is off",
-  "status.listening": { "one": "Listening on %1 keyboard", "other": "Listening on %1 keyboards" },
-  "status.noKeyboard": "On, but no keyboard found",
-  "status.paused": "Paused. The keyboards are closed.",
+  "tooltip.locked": "Omamacro is paused while the screen is locked",
+  "tooltip.trouble": "Omamacro is on, but not listening",
+  "status.listening": "Listening",
+  "status.trouble": "On, but not listening",
+  "status.locked": "Paused while the screen is locked",
+  "status.paused": "Paused. It sees no keys.",
   "status.private": "Paused while a password app has focus",
   "status.off": "Off",
   "privacy": "While it is on, omamacro sees every key you press, passwords included, to spot a trigger. It remembers only the last few characters, in memory, and never saves or sends them. Switch it off before typing anything private.",
@@ -27,6 +30,7 @@
   "form.save": "Save",
   "form.cancel": "Cancel",
   "form.hint": "{date} types today's date, {time} the time, and {date:%Y-%m-%d %I%M %p} any format you like.",
+  "error.taken": "There is already a macro called %1.",
   "error.generic": "That did not work.",
   "error.missing": "omamacro is not installed. Run install.sh in the omamacro folder."
 }

@@ -19,7 +19,7 @@ function statePath(runtimeDir) {
 
 // The state omamacro reports, or "off" for anything that does not parse.
 function parseStatus(text) {
-  var off = { running: false, paused: false, privateApp: false, listening: false, keyboards: 0, macros: 0, notes: [] }
+  var off = { running: false, paused: false, privateApp: false, locked: false, listening: false, macros: 0, notes: [] }
   var raw = null
   try { raw = JSON.parse(String(text || "")) } catch (e) { return off }
   if (!raw || typeof raw !== "object" || raw.running !== true) return off
@@ -33,8 +33,8 @@ function parseStatus(text) {
     running: true,
     paused: raw.paused === true,
     privateApp: raw.paused_for_app === true,
+    locked: raw.paused_for_lock === true,
     listening: raw.listening === true,
-    keyboards: Array.isArray(raw.keyboards) ? Math.min(raw.keyboards.length, 99) : 0,
     macros: typeof raw.macros === "number" && isFinite(raw.macros) ? Math.max(0, Math.floor(raw.macros)) : 0,
     notes: notes
   }
@@ -66,12 +66,13 @@ function oneLine(text) {
   return String(text || "").replace(/\r?\n/g, " \u23CE ").replace(/\t/g, " ")
 }
 
-// "state" is one of listening, noKeyboard, paused, private, off.
+// "state" is one of listening, trouble, paused, private, locked, off.
 function stateName(status) {
   if (!status || !status.running) return "off"
   if (status.paused) return "paused"
   if (status.privateApp) return "private"
-  return status.keyboards > 0 ? "listening" : "noKeyboard"
+  if (status.locked) return "locked"
+  return status.listening ? "listening" : "trouble"
 }
 
 // The arguments for `omamacro add`. "--" keeps a trigger or text that
@@ -87,6 +88,11 @@ function addArgs(trigger, replace, word, enabled) {
 
 function enableArgs(trigger, on) {
   return [on ? "enable" : "disable", "--", String(trigger)]
+}
+
+function hasTrigger(macros, trigger) {
+  for (var i = 0; i < macros.length; i++) if (macros[i].trigger === trigger) return true
+  return false
 }
 
 function countEnabled(macros) {
@@ -108,6 +114,6 @@ function errorMessage(stderr) {
 if (typeof module !== "undefined") {
   module.exports = {
     statePath: statePath, parseStatus: parseStatus, parseMacros: parseMacros, oneLine: oneLine,
-    stateName: stateName, addArgs: addArgs, enableArgs: enableArgs, countEnabled: countEnabled, removeArgs: removeArgs, errorMessage: errorMessage
+    stateName: stateName, addArgs: addArgs, enableArgs: enableArgs, countEnabled: countEnabled, hasTrigger: hasTrigger, removeArgs: removeArgs, errorMessage: errorMessage
   }
 }

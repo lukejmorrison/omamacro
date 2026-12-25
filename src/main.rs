@@ -1,9 +1,11 @@
 mod config;
 mod daemon;
-mod engine;
 mod expand;
+mod hypr;
 mod keymap;
-mod matcher;
+mod watcher;
+#[cfg(test)]
+mod watcher_tests;
 
 use config::{Config, MacroDef};
 use std::process::ExitCode;
@@ -12,8 +14,8 @@ const USAGE: &str = "\
 omamacro: type a short trigger, get the text you saved for it.
 
   omamacro run [--paused] [--verbose]   Start watching the keyboard (stays in the foreground)
-  omamacro pause | resume | toggle      Stop or start listening. While paused the keyboards are closed
-  omamacro status [--json]              Is it running, paused, and on which keyboards
+  omamacro pause | resume | toggle      Stop or start listening. While paused it sees no keys
+  omamacro status [--json]              Is it running or paused
 
   omamacro list [--json]                Show the macros
   omamacro add TRIGGER TEXT [--anywhere]
@@ -22,8 +24,6 @@ omamacro: type a short trigger, get the text you saved for it.
   omamacro remove TRIGGER               Delete a macro
   omamacro preview TRIGGER              Print what a macro would type right now
 
-  omamacro devices                      Which keyboards it would listen to, and which it skips
-  omamacro selftest                     Check reading and typing on two private test keyboards
   omamacro path                         Where the macros file is
 
 In TEXT, {date} is YYYY-MM-DD, {time} is HHMMSS and {date:FORMAT} takes a strftime format.
@@ -45,20 +45,21 @@ fn control(command: &str, json: bool) -> Result<(), String> {
     let v: serde_json::Value = serde_json::from_str(&reply).map_err(|e| e.to_string())?;
     let flag = |k: &str| v.get(k).and_then(|x| x.as_bool()).unwrap_or(false);
     let state = if flag("paused") {
-        "paused, keyboards closed"
+        "paused"
     } else if flag("paused_for_app") {
-        "paused while a password app has focus, keyboards closed"
-    } else {
+        "paused while a password app has focus"
+    } else if flag("paused_for_lock") {
+        "paused while the screen is locked"
+    } else if flag("listening") {
         "listening"
+    } else {
+        "on, but not listening"
     };
     println!("omamacro is {state}");
     println!(
         "macros: {}, expansions since start: {}",
         v["macros"], v["expansions"]
     );
-    for name in v["keyboards"].as_array().into_iter().flatten() {
-        println!("keyboard: {}", name.as_str().unwrap_or("?"));
-    }
     for note in v["notes"].as_array().into_iter().flatten() {
         println!("note: {}", note.as_str().unwrap_or("?"));
     }
@@ -182,26 +183,6 @@ fn real_main() -> Result<(), String> {
                 .ok_or_else(|| format!("there is no macro called {trigger}"))?;
             config::validate(m)?;
             println!("{}", expand::render(&m.replace, &chrono::Local::now())?);
-            Ok(())
-        }
-        ["devices"] => {
-            let cfg = Config::load()?;
-            for (path, name, skip) in daemon::survey(&cfg.settings.ignore_devices) {
-                match skip {
-                    None => println!("listen  {}  {name}", path.display()),
-                    Some(why) => println!("skip    {}  {name}  ({why})", path.display()),
-                }
-            }
-            Ok(())
-        }
-        ["selftest"] => {
-            let text = daemon::selftest()?;
-            println!(
-                "ok: matching and typing: \"x /rdate\" erased 6 characters and typed {text:?}"
-            );
-            for line in daemon::selftest_daemon()? {
-                println!("ok: running omamacro: {line}");
-            }
             Ok(())
         }
         ["path"] => {

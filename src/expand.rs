@@ -5,15 +5,18 @@
 
 use chrono::format::{Item, StrftimeItems};
 use chrono::{DateTime, Local};
+use std::fmt::Write;
 
 fn format(now: &DateTime<Local>, fmt: &str) -> Result<String, String> {
     let items: Vec<Item> = StrftimeItems::new(fmt).collect();
+    let bad = || format!("\"{fmt}\" is not a date format omamacro understands");
     if items.iter().any(|i| matches!(i, Item::Error)) {
-        return Err(format!(
-            "\"{fmt}\" is not a date format omamacro understands"
-        ));
+        return Err(bad());
     }
-    Ok(now.format_with_items(items.iter()).to_string())
+    let mut out = String::new();
+    // Some formats, such as %#z, can be read but not written.
+    write!(out, "{}", now.format_with_items(items.iter())).map_err(|_| bad())?;
+    Ok(out)
 }
 
 pub fn render(template: &str, now: &DateTime<Local>) -> Result<String, String> {
@@ -50,6 +53,11 @@ mod tests {
 
     fn at() -> DateTime<Local> {
         Local.with_ymd_and_hms(2026, 12, 24, 16, 4, 12).unwrap()
+    }
+
+    #[test]
+    fn a_format_that_cannot_be_written_is_an_error() {
+        assert!(render("{date:%#z}", &at()).is_err());
     }
 
     #[test]

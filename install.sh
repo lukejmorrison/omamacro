@@ -9,6 +9,11 @@
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 
+command -v wtype >/dev/null || {
+  echo "omamacro types with wtype, which is missing. Install it with: omarchy pkg add wtype" >&2
+  exit 1
+}
+
 # Built outside this folder, which may be the plugin folder itself.
 target="${XDG_CACHE_HOME:-$HOME/.cache}/omamacro/target"
 cargo build --release --locked --target-dir "$target"

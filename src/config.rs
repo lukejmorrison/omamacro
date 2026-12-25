@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 pub const MAX_TRIGGER: usize = 32;
+/// For the text as saved, and again for what it turns into.
 pub const MAX_REPLACE: usize = 2000;
 pub const MAX_MACROS: usize = 500;
 const MAX_FILE: u64 = 4 << 20;
@@ -29,6 +30,7 @@ fn yes() -> bool {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct MacroDef {
     pub trigger: String,
     pub replace: String,
@@ -40,14 +42,15 @@ pub struct MacroDef {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Settings {
     /// Pause between key events when typing a replacement.
     pub key_delay_ms: u64,
     /// Stop listening while a window whose class contains one of these is focused.
     pub pause_in: Vec<String>,
-    /// Never listen to keyboards whose name contains one of these.
-    pub ignore_devices: Vec<String>,
+    /// From versions that read the keyboards directly. Accepted, not used.
+    #[serde(skip_serializing)]
+    ignore_devices: Vec<String>,
 }
 
 impl Default for Settings {
@@ -64,12 +67,13 @@ impl Default for Settings {
             ]
             .map(String::from)
             .to_vec(),
-            ignore_devices: ["yubi", "ydotool"].map(String::from).to_vec(),
+            ignore_devices: Vec::new(),
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
     pub settings: Settings,
@@ -114,7 +118,7 @@ pub fn validate(m: &MacroDef) -> Result<(), String> {
         if c.is_whitespace() {
             return Err("a trigger cannot contain spaces".into());
         }
-        if keymap::from_char(c).is_none() {
+        if !keymap::can_type(c) {
             return Err(format!(
                 "the trigger has {c:?}, which is not on a US keyboard"
             ));
@@ -129,10 +133,16 @@ pub fn validate(m: &MacroDef) -> Result<(), String> {
         ));
     }
     let sample = expand::render(&m.replace, &chrono::Local::now())?;
-    if let Some(c) = sample.chars().find(|c| keymap::from_char(*c).is_none()) {
+    if sample.chars().count() > MAX_REPLACE {
         return Err(format!(
-            "the replacement has {c:?}, which omamacro cannot type yet (US keyboard characters only)"
+            "the replacement turns into more than {MAX_REPLACE} characters"
         ));
+    }
+    if let Some(c) = sample
+        .chars()
+        .find(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(format!("the replacement has {c:?}, which cannot be typed"));
     }
     Ok(())
 }
@@ -166,8 +176,15 @@ impl Config {
         if text.len() as u64 > MAX_FILE {
             return Err(format!("{} is too big", p.display()));
         }
-        let cfg: Config =
-            toml::from_str(&text).map_err(|e| format!("{} has a mistake: {e}", p.display()))?;
+        // The line number only: the line itself may be private, and this
+        // message ends up in the system log.
+        let cfg: Config = toml::from_str(&text).map_err(|e| {
+            let at = e
+                .span()
+                .map_or(1, |s| text[..s.start].matches('\n').count() + 1);
+            let what = e.message().lines().next().unwrap_or_default();
+            format!("{} has a mistake on line {at}: {what}", p.display())
+        })?;
         if cfg.macros.len() > MAX_MACROS {
             return Err(format!("{} has more than {MAX_MACROS} macros", p.display()));
         }
@@ -196,11 +213,12 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let p = path();
+        // Write through a link, as dotfile managers use, instead of replacing it.
+        let p = fs::canonicalize(path()).unwrap_or_else(|_| path());
         let dir = p.parent().ok_or("the macros file has no folder")?;
         fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         let body = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let tmp = p.with_extension("toml.tmp");
+        let tmp = p.with_extension(format!("tmp-{}", std::process::id()));
         let write = || -> io::Result<()> {
             let _ = fs::remove_file(&tmp);
             let mut f = fs::OpenOptions::new()
@@ -291,6 +309,33 @@ mod tests {
     }
 
     #[test]
+    fn a_mistake_is_named_without_showing_the_line() {
+        let dir = env::temp_dir().join(format!("omamacro-typo-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("macros.toml");
+        let error = |text: &str| {
+            fs::write(&p, text).unwrap();
+            let _ = fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+            Config::load_from(&p).unwrap_err()
+        };
+        let e = error("[[macro]]\ntrigger = \"/a\"\nreplace = \"private words\n");
+        assert!(e.contains("line 3") && !e.contains("private words"), "{e}");
+        let e = error("[[macro]]\ntrigger = \"/a\"\nreplace = \"x\"\nwrod = false\n");
+        assert!(e.contains("line 4") && e.contains("wrod"), "{e}");
+        assert!(error("[settings]\npausein = []\n").contains("pausein"));
+        fs::write(&p, "[settings]\nignore_devices = [\"yubi\"]\n").unwrap();
+        assert!(Config::load_from(&p).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn long_text_is_refused_after_expansion() {
+        assert!(validate(&m("/a", &"{date:%+}".repeat(100))).is_err());
+        assert!(validate(&m("/a", "Café, naïve ✓")).is_ok());
+        assert!(validate(&m("/a", "a\u{7}b")).is_err());
+    }
+
+    #[test]
     fn round_trips_through_toml() {
         let cfg = Config::default();
         let text = toml::to_string_pretty(&cfg).unwrap();
@@ -312,7 +357,7 @@ mod tests {
         assert!(validate(&m("r d", "x")).is_err());
         assert!(validate(&m("café", "x")).is_err());
         assert!(validate(&m("rdate", "")).is_err());
-        assert!(validate(&m("rdate", "naïve")).is_err());
+        assert!(validate(&m("rdate", "naïve")).is_ok());
         assert!(validate(&m("rdate", "{date:%Q}")).is_err());
         assert!(validate(&m(";sig", "Luke\nWizwam")).is_ok());
     }

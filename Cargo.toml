@@ -1,14 +1,17 @@
 [package]
 name = "omamacro"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/lukejmorrison/omamacro"
 
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
-evdev = "0.13"
 libc = "0.2.192"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 toml = "1.2.3"
+
+[dev-dependencies]
+mlua = { version = "0.11", features = ["lua54", "vendored"] }

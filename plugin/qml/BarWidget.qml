@@ -35,7 +35,7 @@ Panel {
   function demoText(value) { return typeof value === "string" ? value : JSON.stringify(value) }
 
   readonly property string stateName: Model.stateName(daemon)
-  readonly property bool listening: stateName === "listening" || stateName === "noKeyboard"
+  readonly property bool listening: stateName === "listening"
   readonly property bool busy: action.running
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -50,8 +50,6 @@ Panel {
 
   readonly property string statusText: {
     if (missing) return strings.t("error.missing")
-    if (stateName === "listening")
-      return strings.tn("status.listening", daemon.keyboards).arg(Commons.I18n.formatNumber(daemon.keyboards))
     return strings.t("status." + stateName)
   }
 
@@ -124,7 +122,13 @@ Panel {
   }
 
   function save() {
-    if (triggerField.text === "" || replaceField.text === "") return
+    // While another change is running nothing here would be saved, and the
+    // old macro must not be dropped as if it had been.
+    if (busy || triggerField.text === "" || replaceField.text === "") return
+    if (editing !== triggerField.text && Model.hasTrigger(macros, triggerField.text)) {
+      errorText = strings.t("error.taken").arg(triggerField.text)
+      return
+    }
     // Renaming a macro: drop the old trigger once the new one is saved.
     // The new one stays turned off if the old one was.
     pendingRemove = editing !== "" && editing !== triggerField.text ? editing : ""
@@ -199,7 +203,7 @@ Panel {
     }
   }
 
-  // omamacro takes a moment to open its keyboards after it starts.
+  // omamacro takes a moment to start listening.
   Timer { id: settle; interval: 600; onTriggered: root.refresh() }
 
   // The gear: in colour while omamacro listens, grey while it does not.
@@ -219,7 +223,7 @@ Panel {
     bar: root.bar
     iconComponent: Component { GearIcon { size: button.iconSize } }
     opacity: root.listening ? 1.0 : 0.6
-    tooltipText: strings.t("tooltip." + (root.stateName === "noKeyboard" ? "listening" : root.stateName))
+    tooltipText: strings.t("tooltip." + root.stateName)
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) root.flip()
       else root.toggle()

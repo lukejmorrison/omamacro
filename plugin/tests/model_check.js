@@ -16,12 +16,15 @@ assert.strictEqual(Model.statePath(""), "")
 for (const bad of ["", "not json", "[]", "null", '{"running":"yes"}', '{"running":false}']) {
   assert.strictEqual(Model.stateName(Model.parseStatus(bad)), "off", bad)
 }
-const on = '{"running":true,"paused":false,"paused_for_app":false,"listening":true,"keyboards":["A","B"],"macros":3,"notes":["x"]}'
-assert.deepStrictEqual(Model.parseStatus(on), { running: true, paused: false, privateApp: false, listening: true, keyboards: 2, macros: 3, notes: ["x"] })
+const on = '{"running":true,"paused":false,"paused_for_app":false,"listening":true,"macros":3,"notes":["x"]}'
+assert.deepStrictEqual(Model.parseStatus(on), { running: true, paused: false, privateApp: false, locked: false, listening: true, macros: 3, notes: ["x"] })
 assert.strictEqual(Model.stateName(Model.parseStatus(on)), "listening")
-assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true,"paused":true,"keyboards":[]}')), "paused")
+assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true,"paused":true}')), "paused")
 assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true,"paused_for_app":true}')), "private")
-assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true,"keyboards":[]}')), "noKeyboard")
+assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true}')), "trouble")
+assert.strictEqual(Model.stateName(Model.parseStatus('{"running":true,"paused_for_lock":true}')), "locked")
+assert.strictEqual(Model.hasTrigger([{ trigger: "/a" }], "/a"), true)
+assert.strictEqual(Model.hasTrigger([{ trigger: "/a" }], "/b"), false)
 assert.strictEqual(Model.parseStatus('{"running":true,"macros":"<b>9</b>","notes":[1,{},"ok"]}').macros, 0)
 assert.deepStrictEqual(Model.parseStatus('{"running":true,"notes":[1,{},"ok"]}').notes, ["ok"])
 
