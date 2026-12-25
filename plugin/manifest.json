@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "wizwam.omamacro",
+  "name": "Omamacro",
+  "version": "0.2.0",
+  "author": "Wizwam",
+  "description": "Define and store the text macros that omamacro types for you, and pause it from the bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "qml/BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Omamacro",
+    "description": "Text macros: type a short trigger such as /rdate and get the text saved for it.",
+    "category": "Tools",
+    "aliases": [
+      "omamacro",
+      "macro",
+      "macros",
+      "text expander",
+      "snippet",
+      "rdate"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

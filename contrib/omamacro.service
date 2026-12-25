@@ -1,0 +1,15 @@
+[Unit]
+Description=omamacro text macros
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/omamacro run
+Restart=on-failure
+RestartSec=2
+# omamacro has no network code. This keeps it that way: only local sockets.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=graphical-session.target
