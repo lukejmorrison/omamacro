@@ -9,6 +9,14 @@ bar plugin for adding macros and switching it off.
 
 ![The Omamacro panel, listing macros with a switch for each](preview.png)
 
+## How this differs from Compose
+
+Omarchy already types saved text through Compose: Shift + CapsLock, then a
+short code from `~/.XCompose`. If fixed text behind a special key is all you
+need, use that; it does not have to watch for triggers. omamacro is for text
+that changes, such as today's date, for triggers you type as ordinary words,
+and for managing macros from the bar.
+
 ## Install
 
 You need Omarchy with its shell plugins and Hyprland's Lua config (tested on
