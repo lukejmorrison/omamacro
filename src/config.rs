@@ -2,14 +2,15 @@
 
 use crate::{expand, keymap};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 pub const MAX_TRIGGER: usize = 32;
 pub const MAX_REPLACE: usize = 2000;
 pub const MAX_MACROS: usize = 500;
+const MAX_FILE: u64 = 4 << 20;
 
 const HEADER: &str = "\
 # omamacro macros. Edit here, in the Omarchy plugin, or with `omamacro add`.
@@ -139,12 +140,32 @@ pub fn validate(m: &MacroDef) -> Result<(), String> {
 impl Config {
     /// Read the file. A missing file gives the defaults, with the rdate macro.
     pub fn load() -> Result<Config, String> {
-        let p = path();
-        let text = match fs::read_to_string(&p) {
-            Ok(t) => t,
+        Self::load_from(&path())
+    }
+
+    fn load_from(p: &Path) -> Result<Config, String> {
+        let cannot = |e: io::Error| format!("cannot read {}: {e}", p.display());
+        let file = match fs::File::open(p) {
+            Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Config::default()),
-            Err(e) => return Err(format!("cannot read {}: {e}", p.display())),
+            Err(e) => return Err(cannot(e)),
         };
+        // Whoever can write this file decides what gets typed, so it has to be
+        // this user's own, and nobody else's to change.
+        let meta = file.metadata().map_err(cannot)?;
+        if !meta.is_file() || meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o022 != 0 {
+            return Err(format!(
+                "{} must be your own file, and not writable by anyone else (chmod 600 it)",
+                p.display()
+            ));
+        }
+        let mut text = String::new();
+        file.take(MAX_FILE + 1)
+            .read_to_string(&mut text)
+            .map_err(cannot)?;
+        if text.len() as u64 > MAX_FILE {
+            return Err(format!("{} is too big", p.display()));
+        }
         let cfg: Config =
             toml::from_str(&text).map_err(|e| format!("{} has a mistake: {e}", p.display()))?;
         if cfg.macros.len() > MAX_MACROS {
@@ -248,6 +269,25 @@ mod tests {
         let cfg = Config::default();
         assert_eq!(cfg.macros[0].trigger, "/rdate");
         assert!(validate(&cfg.macros[0]).is_ok());
+    }
+
+    #[test]
+    fn refuses_a_file_others_can_change() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = env::temp_dir().join(format!("omamacro-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("macros.toml");
+        assert_eq!(Config::load_from(&p), Ok(Config::default()));
+        fs::write(&p, toml::to_string_pretty(&Config::default()).unwrap()).unwrap();
+        for (mode, ok) in [(0o600, true), (0o644, true), (0o620, false), (0o602, false)] {
+            fs::set_permissions(&p, fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(Config::load_from(&p).is_ok(), ok, "mode {mode:o}");
+        }
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::write(&p, "#".repeat(MAX_FILE as usize + 1)).unwrap();
+        assert!(Config::load_from(&p).unwrap_err().contains("too big"));
+        assert!(Config::load_from(&dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

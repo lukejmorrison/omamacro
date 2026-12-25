@@ -10,6 +10,11 @@ RestartSec=2
 # omamacro has no network code. This keeps it that way: only local sockets.
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX
+LimitCORE=0
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=graphical-session.target

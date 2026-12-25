@@ -226,6 +226,24 @@ fn hypr_dir() -> Option<PathBuf> {
         })
 }
 
+/// One question to Hyprland's request socket, answered in JSON.
+fn ask_hypr(dir: &Path, request: &str) -> Option<serde_json::Value> {
+    let mut ask = UnixStream::connect(dir.join(".socket.sock")).ok()?;
+    ask.set_read_timeout(Some(Duration::from_millis(500)))
+        .ok()?;
+    ask.write_all(request.as_bytes()).ok()?;
+    let mut reply = String::new();
+    ask.take(1 << 20).read_to_string(&mut reply).ok()?;
+    serde_json::from_str(&reply).ok()
+}
+
+/// Whether the screen is locked. No answer counts as not locked.
+fn screen_locked() -> bool {
+    hypr_dir()
+        .and_then(|dir| ask_hypr(&dir, "j/locked"))
+        .is_some_and(|v| v["locked"] == true)
+}
+
 impl Hypr {
     /// Connect to the event socket. Returns the class focused right now.
     fn connect(&mut self) -> Option<String> {
@@ -234,15 +252,8 @@ impl Hypr {
         stream.set_nonblocking(true).ok()?;
         self.stream = Some(stream);
         self.buf.clear();
-        let mut ask = UnixStream::connect(dir.join(".socket.sock")).ok()?;
-        ask.set_read_timeout(Some(Duration::from_millis(500)))
-            .ok()?;
-        ask.write_all(b"j/activewindow").ok()?;
-        let mut reply = String::new();
-        ask.take(1 << 20).read_to_string(&mut reply).ok()?;
-        let value: serde_json::Value = serde_json::from_str(&reply).ok()?;
         Some(
-            value
+            ask_hypr(&dir, "j/activewindow")?
                 .get("class")
                 .and_then(|c| c.as_str())
                 .unwrap_or("")
@@ -345,6 +356,8 @@ struct Daemon {
     hypr: Hypr,
     paused: bool,
     private_app: bool,
+    locked: bool,
+    selftest: bool,
     expansions: u64,
     cfg_stamp: Option<(SystemTime, u64)>,
     last_state: String,
@@ -353,7 +366,17 @@ struct Daemon {
 
 impl Daemon {
     fn listening(&self) -> bool {
-        !self.paused && !self.private_app
+        !self.paused && !self.private_app && !self.locked
+    }
+
+    /// Close the keyboards while the screen is locked, so the password typed
+    /// there is not read.
+    fn check_lock(&mut self) {
+        let locked = !self.selftest && screen_locked();
+        if locked != self.locked {
+            self.locked = locked;
+            self.apply_listening();
+        }
     }
 
     fn load_config(&mut self) {
@@ -393,6 +416,8 @@ impl Daemon {
             self.private_app = private;
             self.apply_listening();
         }
+        // Locking the screen takes focus from the window that had it.
+        self.check_lock();
     }
 
     fn status(&self) -> String {
@@ -400,6 +425,7 @@ impl Daemon {
             "running": true,
             "paused": self.paused,
             "paused_for_app": self.private_app,
+            "paused_for_lock": self.locked,
             "listening": self.listening(),
             "keyboards": self.keyboards.names(),
             "macros": self.engine.macro_count(),
@@ -489,6 +515,11 @@ impl Daemon {
 }
 
 pub fn run(verbose: bool, start_paused: bool) -> Result<(), String> {
+    // Keep the few characters in memory out of core dumps, and stop other
+    // programs of the same user from reading them out of this process.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        return Err("cannot protect its memory from other programs".into());
+    }
     let dir = runtime_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
@@ -533,6 +564,8 @@ pub fn run(verbose: bool, start_paused: bool) -> Result<(), String> {
         hypr: Hypr::default(),
         paused: start_paused,
         private_app: false,
+        locked: !selftest && screen_locked(),
+        selftest,
         expansions: 0,
         cfg_stamp: None,
         last_state: String::new(),
@@ -615,6 +648,7 @@ pub fn run(verbose: bool, start_paused: bool) -> Result<(), String> {
             {
                 d.focus_changed(&class);
             }
+            d.check_lock();
             d.apply_listening();
         }
     }
@@ -976,5 +1010,24 @@ mod tests {
         drop(a);
         assert!(h.drain().is_empty());
         assert!(h.stream.is_none());
+    }
+
+    #[test]
+    fn asks_hyprland_whether_the_screen_is_locked() {
+        let dir = env::temp_dir().join(format!("omamacro-hypr-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let server = UnixListener::bind(dir.join(".socket.sock")).unwrap();
+        let hyprland = std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let mut asked = [0u8; 8];
+            s.read_exact(&mut asked).unwrap();
+            s.write_all(b"\n{\n    \"locked\": true\n}\n").unwrap();
+            asked
+        });
+        let reply = ask_hypr(&dir, "j/locked").unwrap();
+        assert_eq!(&hyprland.join().unwrap(), b"j/locked");
+        assert_eq!(reply["locked"], true);
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(ask_hypr(&dir, "j/locked").is_none());
     }
 }

@@ -68,20 +68,28 @@ Panel {
 
   Component.onCompleted: refresh()
 
+  readonly property string findCommand: 'bin=$(command -v omamacro || echo "$HOME/.local/bin/omamacro"); '
+
   // Arguments reach omamacro as separate words, never through a shell string.
   function command(args) {
-    var find = 'exec "$(command -v omamacro || echo "$HOME/.local/bin/omamacro")" "$@"'
-    return ["sh", "-c", find, "omamacro"].concat(args)
+    return ["sh", "-c", findCommand + 'exec "$bin" "$@"', "omamacro"].concat(args)
+  }
+
+  // The same for a command whose answer is read: cut off at 8 MB before it
+  // reaches the shell, and given up on after 5 seconds.
+  function query(args) {
+    var ask = findCommand + '[ -x "$bin" ] || exit 127; timeout 5 "$bin" "$@" | head -c 8388608'
+    return ["sh", "-c", ask, "omamacro"].concat(args)
   }
 
   function refresh() {
     if (demo) return
     stateView.reload()
     probe.running = false
-    probe.command = command(["status", "--json"])
+    probe.command = query(["status", "--json"])
     probe.running = true
     lister.running = false
-    lister.command = command(["list", "--json"])
+    lister.command = query(["list", "--json"])
     lister.running = true
   }
 
@@ -194,7 +202,7 @@ Panel {
   // omamacro takes a moment to open its keyboards after it starts.
   Timer { id: settle; interval: 600; onTriggered: root.refresh() }
 
-  // Luke's gear: in colour while omamacro listens, grey while it does not.
+  // The gear: in colour while omamacro listens, grey while it does not.
   component GearIcon: Image {
     property real size: Style.font.icon
     width: size

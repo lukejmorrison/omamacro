@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "wizwam.omamacro",
   "name": "Omamacro",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Wizwam",
   "license": "MIT",
   "homepage": "https://github.com/lukejmorrison/omamacro",
@@ -11,7 +11,7 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "qml/BarWidget.qml"
+    "barWidget": "plugin/qml/BarWidget.qml"
   },
   "barWidget": {
     "displayName": "Omamacro",

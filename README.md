@@ -7,24 +7,33 @@ the date and time as `2026-12-24 0448 PM - `, ready for a comment.
 It is a small Rust program for Omarchy (Hyprland, Wayland), with an Omarchy
 bar plugin for adding macros and switching it off.
 
-## Try it
+![The Omamacro panel, listing macros with a switch for each](preview.png)
+
+## Install
+
+You need Omarchy with its shell plugins, Rust (`cargo`) to build it, and
+access to the keyboards (see [Keyboard access](#keyboard-access)).
 
 ```bash
-./install.sh
+git clone https://github.com/lukejmorrison/omamacro.git
 ```
+
+```bash
+cd omamacro && ./install.sh --plugin
+```
+
+That builds the program, copies it to `~/.local/bin/omamacro` with a service
+file beside it, links the plugin and puts its gear on the bar. It does not
+start listening. Leave out `--plugin` for the command alone.
+
+If you added the plugin with `omarchy plugin add`, run `./install.sh` once in
+`~/.config/omarchy/plugins/wizwam.omamacro` to build the program it needs.
+
+Start it from the switch in the panel, or try it in a terminal, where it runs
+until Ctrl+C:
 
 ```bash
 omamacro run
-```
-
-`install.sh` builds the program and copies it to `~/.local/bin/omamacro`, with
-a service file beside it. It starts nothing. `omamacro run` stays in the
-terminal until you press Ctrl+C. Type `/rdate` in any window to see it work.
-
-To add the bar icon and panel:
-
-```bash
-./install.sh --plugin
 ```
 
 To have it start with the desktop, once you are happy with it:
@@ -32,6 +41,23 @@ To have it start with the desktop, once you are happy with it:
 ```bash
 systemctl --user enable --now omamacro.service
 ```
+
+## Remove
+
+```bash
+systemctl --user disable --now omamacro.service
+```
+
+```bash
+omarchy plugin remove wizwam.omamacro
+```
+
+```bash
+rm ~/.local/bin/omamacro ~/.config/systemd/user/omamacro.service
+```
+
+Your macros stay in `~/.config/omamacro`, and the build files in
+`~/.cache/omamacro`. Delete those folders too if you want nothing left.
 
 ## What it can see
 
@@ -50,9 +76,11 @@ Read this before leaving it on.
 - **Paused means closed.** `omamacro pause` closes the keyboards, so nothing
   is read at all until `omamacro resume`.
 - It closes the keyboards by itself while a window of Bitwarden, KeePassXC,
-  1Password or a pinentry prompt has focus (`pause_in` in the macros file).
-  It cannot tell a password box inside a browser, a terminal `sudo` prompt,
-  the lock screen or the Omarchy approval pop-up from any other typing, so
+  1Password or a pinentry prompt has focus (`pause_in` in the macros file),
+  and while the screen is locked. It asks Hyprland about the lock whenever
+  focus changes and every two seconds, so it can be up to two seconds late.
+- **It cannot spot every password box.** One inside a browser, a terminal
+  `sudo` prompt or an Omarchy approval pop-up looks like any other typing, so
   it stays on for those.
 - It never listens to a YubiKey (which types its codes like a keyboard) or to
   ydotool's virtual keyboard.
@@ -60,11 +88,27 @@ Read this before leaving it on.
   a trigger that appears inside one of your passwords.
 - The macros file is plain text. Do not store passwords in it.
 
+### Keyboard access
+
 omamacro needs your user to be able to read `/dev/input` and write
-`/dev/uinput`, which usually means being in the `input` group. Know what that
-means: any program running as you can then read the keyboards too, not only
-omamacro. If you are already in the group, omamacro changes nothing and needs
-no sudo.
+`/dev/uinput`. That usually means being in the `input` group, which Omarchy
+no longer adds you to, for a good reason: **any program running as you can
+then read every key you press**, not only omamacro. If you are already in the
+group, for ydotool or a game controller say, omamacro changes nothing. If you
+are not, think about that trade before joining it for a text macro tool.
+`install.sh` never changes your groups.
+
+### Could someone abuse it?
+
+- omamacro has no way to hand out what you type: its control socket only
+  takes pause, resume, toggle, reload and status, and only from your own user.
+- Its memory is closed to your other programs and left out of crash dumps.
+- Whoever can change your macros file decides what gets typed. A replacement
+  with a line break presses Enter, so in a terminal it could run a command.
+  omamacro refuses a macros file that belongs to, or can be changed by,
+  another user, but a program already running as you could still edit it.
+- It is a program with access to your keyboard. Read the source, and build it
+  yourself, as `install.sh` does.
 
 ## Commands
 
@@ -82,10 +126,10 @@ omamacro selftest                     Check it end to end on private test keyboa
 omamacro path                         Where the macros file is
 ```
 
-A pause key for `~/.config/hypr/bindings.conf`, if that combination is free:
+A pause key for `~/.config/hypr/bindings.lua`, if that combination is free:
 
-```
-bindd = SUPER CTRL, M, Pause or resume omamacro, exec, omamacro toggle
+```lua
+o.bind("SUPER + CTRL + M", "Pause or resume omamacro", "omamacro toggle")
 ```
 
 ## Macros
@@ -111,7 +155,7 @@ enabled = true
 
 ## The plugin
 
-`plugin/` is an Omarchy shell plugin, `wizwam.omamacro`. The gear on the bar
+The Omarchy shell plugin is `wizwam.omamacro`. The gear on the bar
 shows whether omamacro is listening: orange when it is, grey when not. Right
 click switches it. The panel lists the macros, each with its own on/off
 switch, and adds, changes and removes them.
