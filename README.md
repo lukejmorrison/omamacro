@@ -108,6 +108,63 @@ Read this before leaving it on.
   another user, but a program already running as you could still edit it.
 - Read the source, and build it yourself, as `install.sh` does.
 
+## Hardening
+
+What omamacro does to keep the above true, and where to check it.
+
+**Keys stay where they are**
+
+- It opens no input device and needs no group, root access or helper program.
+  Keys come from Hyprland's own `input.keyboard.key` event.
+- The matching happens inside Hyprland, in
+  [`src/watcher.lua`](src/watcher.lua). The omamacro program never receives a
+  key, only the number of the macro to type.
+- The script holds the longest trigger plus one character, and nothing while
+  a password app has focus. A test looks inside it to check the limit.
+- It has a 10 second lease that omamacro renews. If omamacro dies, the next
+  key press after that removes the script.
+- Triggers and window names are written into the script with every byte
+  escaped, so none of them can run as code.
+
+**It stops when in doubt**
+
+- If Hyprland does not say whether the screen is locked, omamacro stops
+  listening. It asks again right before typing.
+- Typing stops part way on a pause, a locked screen, or another window taking
+  focus, and after two minutes at the most.
+- A pause is remembered across restarts, and a file lock allows only one
+  omamacro at a time, so a pause always reaches the one that is running.
+
+**Files and sockets**
+
+- The control socket, the state file and their folder are open to your user
+  only. omamacro refuses to start if the folder is not.
+- It refuses a macros file that another user owns or can change, one over
+  4 MB, and one with settings it does not know. An error gives the line
+  number, never the text on it.
+- Limits: 500 macros, 32 characters in a trigger, 2000 in the text, counted
+  again after dates are filled in.
+- The text goes to `wtype` through a pipe, so it does not show in the list of
+  running programs.
+- Your other programs cannot read omamacro's memory, and it is left out of
+  crash dumps.
+
+**The service and the panel**
+
+- [`contrib/omamacro.service`](contrib/omamacro.service) allows local sockets
+  only, no new privileges and no writable executable memory, and gives up
+  after five failed starts in a minute.
+- The panel runs inside the Omarchy shell, so it treats everything it reads as
+  untrusted: shown as plain text and cut to size. Reading the macro list and
+  the status stops after 5 seconds or 8 MB. What you type is passed on as
+  separate arguments, never as shell code.
+- `install.sh` builds from this repository with the exact versions in
+  `Cargo.lock`. It does not change your groups or Hyprland's config, and does
+  not start omamacro or turn it on at login.
+
+**What this does not cover:** a program already running as you. It could edit
+your macros, or ask Hyprland for key events itself.
+
 ## Commands
 
 ```
