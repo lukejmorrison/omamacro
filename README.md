@@ -155,3 +155,7 @@ node plugin/tests/model_check.js
 second omamacro that listens to nothing else, and checks typing, pause, resume
 and reloading. Nothing it types reaches the desktop, so it is safe to run
 while you work.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

@@ -4,6 +4,8 @@
   "name": "Omamacro",
   "version": "0.2.0",
   "author": "Wizwam",
+  "license": "MIT",
+  "homepage": "https://github.com/lukejmorrison/omamacro",
   "description": "Define and store the text macros that omamacro types for you, and pause it from the bar.",
   "kinds": [
     "bar-widget"

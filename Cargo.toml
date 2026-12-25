@@ -2,6 +2,8 @@
 name = "omamacro"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/lukejmorrison/omamacro"
 
 [dependencies]
 chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
