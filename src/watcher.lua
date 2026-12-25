@@ -22,6 +22,7 @@ local CAPS, BACKSPACE = 66, 22
 local typed = {} -- the last few characters
 local anchored = true -- whether `typed` starts at a known break in typing
 local held = {} -- the keys that are down
+local recent, slot = {}, 0 -- the last few key events, to know an echo by
 local pending -- the macro waiting for every key to be let go
 local matches = 0 -- counts matches, so a late timer knows its own
 local typing = false -- while omamacro types a replacement
@@ -73,8 +74,24 @@ local function stop()
   if OMAMACRO and OMAMACRO.generation == generation then OMAMACRO = nil end
 end
 
-local function on_key(code, _, state)
+-- An input method such as fcitx5, which Omarchy runs, takes each key and
+-- presses it again on a keyboard of its own, so it is reported twice, with
+-- the same time.
+local function echo(code, time, state)
+  for _, event in ipairs(recent) do
+    if event[1] == code and event[2] == time and event[3] == state then return true end
+  end
+  slot = slot % 8 + 1
+  recent[slot] = { code, time, state }
+  return false
+end
+
+local function on_key(code, time, state)
   if os.time() > lease then return stop() end
+  -- wtype gives no times. Its key codes are not those of a keyboard, and an
+  -- input method can report them late, after the typing is done.
+  if time == 0 then return end
+  if looking and echo(code, time, state) then return end
   if state == 0 then
     held[code] = nil
     -- Wait for every key to be let go, so none of them mixes with the text.
@@ -119,6 +136,7 @@ end
 
 local function on_focus(window)
   forget()
+  recent, slot = {}, 0
   looking = true
   local class = window and window.class and window.class:lower() or ""
   for _, name in ipairs(private) do

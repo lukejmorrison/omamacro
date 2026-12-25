@@ -4,6 +4,7 @@
 use crate::config::{self, Config, MacroDef};
 use crate::hypr::{self, Event, Events};
 use crate::{expand, watcher};
+use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -66,6 +67,8 @@ fn config_stamp() -> Option<(SystemTime, u64)> {
 /// A replacement being typed. Dropping it stops it where it is.
 struct Typing {
     wtype: Child,
+    /// What to type once this `wtype` is done.
+    rest: VecDeque<String>,
     since: Instant,
     /// Whether the text leaves room for a new word after it.
     ends_open: bool,
@@ -78,31 +81,67 @@ impl Drop for Typing {
     }
 }
 
-/// Erase `erase` characters, then type `text`, with `wtype`. The text goes in
-/// through a pipe, so it never shows up in the list of running programs.
-fn type_out(erase: usize, text: &str, delay_ms: u64) -> Result<Typing, String> {
-    let mut wtype = Command::new("wtype");
-    wtype.args(["-d", &delay_ms.min(20).to_string()]);
-    for _ in 0..erase {
-        wtype.args(["-k", "BackSpace"]);
+/// How many characters `wtype` takes in at a time.
+const BLOCK: usize = 100;
+
+/// Split `text` so that each part uses every character it has within its first
+/// block. `wtype` makes a new key map when a later block brings a character it
+/// has not typed yet, and an input method such as fcitx5 misses that change, so
+/// the character would be lost. Nearly every text is a single part.
+fn parts(text: &str) -> VecDeque<String> {
+    let mut parts = VecDeque::new();
+    let mut part = String::new();
+    let mut known = HashSet::new();
+    let mut len = 0;
+    for c in text.chars() {
+        if len >= BLOCK && !known.contains(&c) {
+            parts.push_back(std::mem::take(&mut part));
+            known.clear();
+            len = 0;
+        }
+        known.insert(c);
+        part.push(c);
+        len += 1;
     }
-    let mut typing = Typing {
-        wtype: wtype
-            .arg("-")
-            .env("LC_ALL", "C.UTF-8")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("cannot run wtype: {e}"))?,
+    parts.push_back(part);
+    parts
+}
+
+/// Type `text` with `wtype`. The text goes in through a pipe, so it never shows
+/// up in the list of running programs.
+fn wtype(text: &str, delay_ms: u64) -> Result<Child, String> {
+    let mut child = Command::new("wtype")
+        .args(["-d", &delay_ms.clamp(1, 20).to_string(), "-"])
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("cannot run wtype: {e}"))?;
+    // At most 2032 characters, so this always fits in the pipe.
+    let sent = match child.stdin.take() {
+        Some(mut pipe) => pipe.write_all(text.as_bytes()),
+        None => Err(std::io::ErrorKind::BrokenPipe.into()),
+    };
+    if let Err(e) = sent {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("cannot reach wtype: {e}"));
+    }
+    Ok(child)
+}
+
+/// Erase `erase` characters, then type `text`. The backspaces go in with the
+/// text: given as `-k` options, they make `wtype` change its key map as well.
+fn type_out(erase: usize, text: &str, delay_ms: u64) -> Result<Typing, String> {
+    let mut rest = parts(&("\u{8}".repeat(erase) + text));
+    let first = rest.pop_front().unwrap_or_default();
+    Ok(Typing {
+        wtype: wtype(&first, delay_ms)?,
+        rest,
         since: Instant::now(),
         ends_open: text.ends_with(char::is_whitespace),
-    };
-    // At most 2000 characters, so this always fits in the pipe.
-    let mut pipe = typing.wtype.stdin.take().ok_or("wtype has no input")?;
-    pipe.write_all(text.as_bytes())
-        .map_err(|e| format!("cannot reach wtype: {e}"))?;
-    Ok(typing)
+    })
 }
 
 /// Take the lock that only one omamacro can hold. It lasts as long as the file.
@@ -292,6 +331,20 @@ impl Daemon {
         match typing.wtype.try_wait() {
             Ok(None) if typing.since.elapsed() < TYPING_LIMIT => return,
             Ok(Some(status)) if status.success() => {
+                if let Some(next) = typing.rest.pop_front() {
+                    match wtype(&next, self.cfg.settings.key_delay_ms) {
+                        Ok(child) => {
+                            typing.wtype = child;
+                            return;
+                        }
+                        Err(e) => {
+                            eprintln!("omamacro: {e}");
+                            self.typing = None;
+                            self.tell_typed(false);
+                            return;
+                        }
+                    }
+                }
                 self.expansions += 1;
                 if self.verbose {
                     eprintln!("omamacro: expanded a macro");
@@ -514,4 +567,28 @@ pub fn run(verbose: bool, start_paused: bool) -> Result<(), String> {
     let _ = fs::write(state_path(), "{\"running\":false}");
     eprintln!("omamacro: stopped");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_split_where_wtype_would_need_a_new_key_map() {
+        assert_eq!(parts("2026-12-25 - "), ["2026-12-25 - "]);
+        assert_eq!(parts(&"ab".repeat(900)).len(), 1);
+        let text = "a".repeat(100) + "b" + &"ab".repeat(60) + "c";
+        let split = parts(&text);
+        assert_eq!(
+            split,
+            [
+                "a".repeat(100),
+                "b".to_owned() + &"ab".repeat(60),
+                "c".into()
+            ]
+        );
+        let many: String = (0xe0..0x17f).filter_map(char::from_u32).collect();
+        assert_eq!(parts(&many).len(), 2);
+        assert_eq!(parts(&many).into_iter().collect::<String>(), many);
+    }
 }

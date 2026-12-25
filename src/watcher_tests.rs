@@ -18,9 +18,17 @@ hl = {
 }
 local shift = { ["?"] = 61, [":"] = 47, ["("] = 18 }
 local plain = { ["/"] = 61, [" "] = 65, ["."] = 60, ["7"] = 16, ["1"] = 10, [";"] = 47, r = 27, d = 40, a = 38, t = 28, e = 26, n = 57, x = 53, b = 56 }
-function down(code) local f = handlers["input.keyboard.key"]; if f then f(code, 0, 1) end end
-function up(code) local f = handlers["input.keyboard.key"]; if f then f(code, 0, 0) end end
-function again(code) local f = handlers["input.keyboard.key"]; if f then f(code, 0, 2) end end
+clock, step, echoes = 0, 5, 1
+function send(code, state)
+  clock = clock + step
+  for _ = 1, echoes do
+    local f = handlers["input.keyboard.key"]
+    if f then f(code, clock, state) end
+  end
+end
+function down(code) send(code, 1) end
+function up(code) send(code, 0) end
+function again(code) send(code, 2) end
 function tap(code) down(code) up(code) end
 function key(c) return plain[c] end
 function type_(s)
@@ -69,6 +77,49 @@ fn fires_once_at_the_end_of_a_trigger() {
     assert_eq!(after(&lua, "type_('x /rdate')"), "omamacro,7,1");
     assert_eq!(after(&lua, "type_('/ab7')"), "omamacro,7,2");
     assert_eq!(after(&lua, "type_('rdate /rdatx e')"), "");
+}
+
+#[test]
+fn an_input_method_that_repeats_every_key() {
+    let lua = desktop(&[("/rdate", true), ("bb77", true), ("Abe?", true)]);
+    lua.load("echoes = 2").exec().unwrap();
+    assert_eq!(after(&lua, "type_('x /rdate')"), "omamacro,7,1");
+    assert_eq!(after(&lua, "type_(' bb77')"), "omamacro,7,2");
+    assert_eq!(after(&lua, "type_(' b77')"), "");
+    assert_eq!(after(&lua, "type_(' Abe?')"), "omamacro,7,3");
+    assert_eq!(
+        after(&lua, "type_(' /rdax') tap(22) type_('te')"),
+        "omamacro,7,1"
+    );
+    // The second report can come after the key was let go.
+    lua.load(
+        r#"
+        echoes = 1
+        function type_(s)
+          for c in s:gmatch(".") do
+            local t = clock
+            down(key(c)) up(key(c))
+            clock = t
+            down(key(c)) up(key(c))
+          end
+        end"#,
+    )
+    .exec()
+    .unwrap();
+    assert_eq!(after(&lua, "type_(' bb77')"), "omamacro,7,2");
+}
+
+#[test]
+fn keys_from_wtype_are_ignored() {
+    let lua = desktop(&[("bb77", true)]);
+    assert_eq!(after(&lua, "step = 0 type_('bb77')"), "");
+    assert_eq!(
+        after(
+            &lua,
+            "step = 5 type_(' bb') step, clock = 0, 0 type_('x') step, clock = 5, 9000 type_('77')"
+        ),
+        "omamacro,7,1"
+    );
 }
 
 #[test]

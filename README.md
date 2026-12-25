@@ -83,7 +83,9 @@ Read this before leaving it on.
   trigger plus one (seven with only `/rdate`). They live in memory, and are
   forgotten on Enter, Tab, Escape, an arrow key, any shortcut with Ctrl, Alt
   or Super, and whenever another window takes focus. It also knows which keys
-  are held down at that moment.
+  are held down at that moment, and the last eight presses and releases with
+  their times, because Omarchy's input method (fcitx5) makes Hyprland report
+  each key twice.
 - No key is written to disk, to a log or to the network. The service file also
   limits omamacro to local sockets.
 - **Paused means gone.** `omamacro pause` takes the script out of Hyprland
@@ -98,7 +100,8 @@ Read this before leaving it on.
   prompt in a terminal or an Omarchy approval pop-up looks like any other
   typing, so it stays on for those.
 - It cannot tell keyboards apart. A YubiKey that types its codes like a
-  keyboard is seen like one, and so is a program that types for you.
+  keyboard is seen like one. So is a program that types for you, unless it uses
+  `wtype`, whose keys are ignored.
 - A trigger fires wherever you type it, password boxes included. Do not pick
   a trigger that appears inside one of your passwords.
 - The macros file is plain text. Do not store passwords in it.
@@ -127,8 +130,8 @@ What omamacro does to keep the above true, and where to check it.
 - The matching happens inside Hyprland, in
   [`src/watcher.lua`](src/watcher.lua). The omamacro program never receives a
   key, only the number of the macro to type.
-- The script holds the longest trigger plus one character, and nothing while
-  a password app has focus. A test looks inside it to check the limit.
+- The script holds the longest trigger plus one character and the last eight
+  presses and releases, and nothing while a password app has focus. A test looks inside it to check the limit.
 - It has a 10 second lease that omamacro renews. If omamacro dies, the next
   key press after that removes the script.
 - Triggers and window names are written into the script with every byte
